@@ -428,6 +428,27 @@ export async function figerPdfVersion(origine: string, slug: string, version: st
 }
 
 /**
+ * PDF d'une version publiée dans une composition choisie (sections, orientation).
+ * Chaque composition est imprimée une seule fois par version, rangée sur R2 à côté
+ * du PDF par défaut, puis toujours resservie : une nouvelle version donne de
+ * nouveaux fichiers, il n'y a donc jamais de cache à oublier.
+ * `composition` : la query string de requeteOptionsPdf, jamais vide ici.
+ */
+export async function pdfCompositionFigee(origine: string, slug: string, version: string, composition: string): Promise<string | null> {
+  verifierSlug(slug)
+  const config = useRuntimeConfig()
+  if (!config.r2AccountId || !config.r2BucketName || !config.public.r2PublicUrl) return null
+  const suffixe = composition.replace(/^\?/, '').replace(/[^a-zA-Z0-9]+/g, '-')
+  const cle = `codex/${slug}/${slug}-v${version.replace(/[^a-zA-Z0-9._-]/g, '-')}-${suffixe}.pdf`
+  const url = `${config.public.r2PublicUrl}/${cle}`
+  const existe = await fetch(url, { method: 'HEAD' }).then((r) => r.ok, () => false)
+  if (existe) return url
+  const requete = Object.fromEntries(new URLSearchParams(composition.replace(/^\?/, '')))
+  const pdf = await genererPdfCodex(origine, slug, { ...requete, version })
+  return uploadToR2(cle, pdf, 'application/pdf')
+}
+
+/**
  * Oublie les réponses gardées en cache qui décrivent la version publiée d'un codex.
  * `/api/admin/codex` n'est pas caché : sans ça, l'admin annonce la nouvelle version
  * pendant que la fiche, la liste et l'aperçu PDF servent encore l'ancienne, jusqu'à une minute.
