@@ -5,11 +5,12 @@ import { lireOptionsPdf, requeteOptionsPdf } from '~~/shared/codex/pdf'
  * `?version=` : une REV de l'historique ; sinon la version publiée.
  *
  * Chromium coûte plusieurs secondes de CPU par PDF : c'est lui qui a fait
- * dépasser le quota Vercel. Un PDF publié, dans la composition par défaut, est
- * donc toujours servi depuis R2 par une redirection. S'il n'a pas encore été
- * figé (publié avant le figeage, ou figeage raté), on le fige ici une fois pour
- * toutes. Chromium ne tourne plus que pour les brouillons et les compositions
- * choisies dans la visionneuse.
+ * dépasser le quota Vercel. Un PDF de version publiée est donc imprimé une seule
+ * fois puis servi depuis R2 par une redirection :
+ * - composition par défaut : le PDF figé à la publication (figé ici s'il manque) ;
+ * - composition choisie dans la visionneuse : un fichier par version et par
+ *   composition, imprimé à la première demande.
+ * Chromium ne tourne plus à chaque fois que pour les brouillons.
  */
 export default defineEventHandler(async (event) => {
   const slug = getRouterParam(event, 'slug') ?? ''
@@ -17,18 +18,22 @@ export default defineEventHandler(async (event) => {
   const requete = getQuery(event) as Record<string, unknown>
   const demandee = typeof requete.version === 'string' ? requete.version : ''
   const brouillon = !!requete.brouillon
-  const compositionParDefaut = requeteOptionsPdf(lireOptionsPdf(requete)) === ''
+  const composition = requeteOptionsPdf(lireOptionsPdf(requete))
+  const origine = getRequestURL(event).origin
 
-  if (!brouillon && compositionParDefaut) {
+  if (!brouillon) {
     const version = demandee || (await lireReference(slug)).version
     if (version) {
-      let url = (await listerVersions(slug)).find((v) => v.version === version)?.pdf_url ?? null
-      if (!url) {
-        try {
-          url = await figerPdfVersion(getRequestURL(event).origin, slug, version)
-        } catch (e) {
-          console.warn(`[codex] PDF de ${slug} v${version} non figé : ${(e as Error).message}`)
+      let url: string | null = null
+      try {
+        if (composition) {
+          url = await pdfCompositionFigee(origine, slug, version, composition)
+        } else {
+          url = (await listerVersions(slug)).find((v) => v.version === version)?.pdf_url
+            ?? await figerPdfVersion(origine, slug, version)
         }
+      } catch (e) {
+        console.warn(`[codex] PDF de ${slug} v${version} ${composition} non figé : ${(e as Error).message}`)
       }
       if (url) {
         // la version courante peut être republiée : redirection gardée peu de temps
@@ -38,12 +43,12 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const pdf = await genererPdfCodex(getRequestURL(event).origin, slug, requete)
+  // brouillon, codex jamais publié, ou R2 indisponible : impression à la volée
+  const pdf = await genererPdfCodex(origine, slug, requete)
   setHeader(event, 'Content-Type', 'application/pdf')
   setHeader(event, 'Content-Disposition', `inline; filename="codex-${slug}${demandee ? `-v${demandee}` : ''}.pdf"`)
-  // Une version passée ne bouge plus ; la version courante peut être republiée.
   if (brouillon) setHeader(event, 'Cache-Control', 'no-store')
   else if (demandee) setHeader(event, 'Cache-Control', 'public, max-age=31536000, immutable')
-  else setHeader(event, 'Cache-Control', 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400')
+  else setHeader(event, 'Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=3600')
   return pdf
 })
