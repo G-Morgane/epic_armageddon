@@ -25,6 +25,8 @@ export interface PublicationCodex {
   changelog: string
   /** Combien de REV distinctes ont été publiées, pas leur numéro. */
   revs: number
+  /** Dernière REV publiée avec la case « Nouveauté pour les joueurs » : la seule qui allume le badge New. */
+  nouveaute?: { publie: string; version: string; changelog: string }
 }
 
 const cle = (n: string) => n.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '')

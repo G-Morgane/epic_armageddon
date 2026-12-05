@@ -5,7 +5,7 @@ import type { Codex } from '~~/shared/codex/schema'
 export default defineEventHandler(async (event) => {
   await exigerAdmin(event)
   const slug = getRouterParam(event, 'slug') ?? ''
-  const body = await readBody<{ version: string; changelog?: string }>(event)
+  const body = await readBody<{ version: string; changelog?: string; nouveaute?: boolean }>(event)
   if (!body?.version?.trim()) throw createError({ statusCode: 400, message: 'Numéro de version requis' })
   // Le texte accompagne la version pour toujours : c'est lui que les joueurs
   // lisent dans l'historique, et une version sans explication ne se rattrape
@@ -41,7 +41,7 @@ export default defineEventHandler(async (event) => {
     }
     // 3. publication
     const version = body.version.trim()
-    await publierBrouillon(slug, version, body.changelog.trim())
+    await publierBrouillon(slug, version, body.changelog.trim(), body.nouveaute === true)
     // 4. le public lit des réponses gardées une minute : les oublier, sinon la fiche
     //    et l'aperçu PDF montrent encore l'ancienne version après un Publier réussi
     await oublierCacheCodex(slug)

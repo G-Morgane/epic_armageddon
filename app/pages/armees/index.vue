@@ -141,16 +141,15 @@ const publicationParSlug = computed(() => new Map((publications.value ?? []).map
  * Dernière nouveauté d'une armée : PDF déposé à la main, ou REV du codex dynamique.
  * Les deux systèmes cohabitent et ne partagent aucune date, il faut lire les deux.
  *
- * La transcription d'un codex existant est mise de côté : sa première REV ne dit
- * rien de nouveau aux joueurs, elle ne fait que passer en dynamique un contenu
- * déjà publié en PDF, en gardant son numéro. Le compteur ne s'ouvre qu'à la
- * deuxième REV publiée, quel que soit le numéro qu'elle porte.
+ * Côté codex, seule compte une REV publiée avec la case « Nouveauté pour les
+ * joueurs » : une transcription ou une retouche de pagination ne dit rien de
+ * nouveau aux joueurs, et compter toutes les REV allumait le badge partout.
  */
 function derniereNouveaute(army: ArmyWithVersion) {
   const dates = (army.army_versions ?? []).map(v => v.published_at).filter(Boolean)
   const codex = codexDeArmee(codexAvecBuilder(tousCodex.value), army.id, army.name)
-  const publication = codex ? publicationParSlug.value.get(codex.slug) : undefined
-  if (publication && publication.revs > 1) dates.push(publication.publie)
+  const annoncee = codex ? publicationParSlug.value.get(codex.slug)?.nouveaute : undefined
+  if (annoncee) dates.push(annoncee.publie)
   return dates.sort((a, b) => +new Date(b) - +new Date(a))[0]
 }
 
