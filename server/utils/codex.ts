@@ -13,8 +13,9 @@ import { fusionnerAllies, alliesReferences } from '~~/shared/codex/allies'
  */
 
 interface Brouillon { data: CodexInput; modifie: string }
-interface Version { data: CodexInput; version: string; changelog: string; publie: string; pdf_url?: string }
-interface Publication { slug: string; version: string; publie: string; changelog: string }
+/** `nouveaute` : l'admin a coché « Nouveauté pour les joueurs » en publiant. Seules ces REV allument le badge « New ». */
+interface Version { data: CodexInput; version: string; changelog: string; publie: string; pdf_url?: string; nouveaute?: boolean }
+interface Publication { slug: string; version: string; publie: string; changelog: string; nouveaute: boolean }
 
 /** Métadonnées d'un codex telles que l'index admin en a besoin : jamais son contenu complet. */
 interface Resume {
@@ -80,7 +81,7 @@ const depotFichiers: Depot = {
     for (const k of (await d.getKeys('codex:versions')).sort()) {
       const v = await d.getItem<Version>(k)
       // `codex:versions:<slug>:<n>`
-      if (v) out.push({ slug: k.split(':')[2]!, version: v.version, publie: v.publie, changelog: v.changelog })
+      if (v) out.push({ slug: k.split(':')[2]!, version: v.version, publie: v.publie, changelog: v.changelog, nouveaute: !!v.nouveaute })
     }
     return out
   },
@@ -144,6 +145,9 @@ interface LigneVersion { data?: unknown; version: string; changelog: string | nu
 
 /** `pdf_url` a été ajoutée après coup : une base non migrée répond 42703, on relit sans elle. */
 const colonnePdfAbsente = (e: { code?: string; message?: string } | null) => e?.code === '42703' || /pdf_url/.test(e?.message ?? '')
+/** Pareil pour `nouveaute` : sans la colonne, aucune REV n'est une nouveauté. */
+const colonneNouveauteAbsente = (e: { code?: string; message?: string } | null) => e?.code === '42703' || e?.code === 'PGRST204' || /nouveaute/.test(e?.message ?? '')
+const MIGRATION_NOUVEAUTE = 'alter table public.codex_versions add column if not exists nouveaute boolean not null default false;'
 
 const depotSupabase: Depot = {
   nom: 'supabase',
@@ -188,9 +192,12 @@ const depotSupabase: Depot = {
     return ((data ?? []) as unknown as LigneVersion[]).map((r) => ({ version: r.version, changelog: r.changelog ?? '', publie: r.published_at, pdf_url: r.pdf_url ?? undefined }))
   },
   async publications() {
-    const { data, error } = await sbCodex().from('codex_versions').select('slug, version, changelog, published_at').order('published_at', { ascending: true })
+    const lire = (colonnes: string) => sbCodex().from('codex_versions').select(colonnes).order('published_at', { ascending: true })
+    let { data, error } = await lire('slug, version, changelog, published_at, nouveaute')
+    if (error && colonneNouveauteAbsente(error)) ({ data, error } = await lire('slug, version, changelog, published_at'))
     if (error) erreurSql(error, 'lecture des publications')
-    return ((data ?? []) as unknown as { slug: string; version: string; changelog: string | null; published_at: string }[]).map((r) => ({ slug: r.slug, version: r.version, publie: r.published_at, changelog: r.changelog ?? '' }))
+    return ((data ?? []) as unknown as { slug: string; version: string; changelog: string | null; published_at: string; nouveaute?: boolean | null }[])
+      .map((r) => ({ slug: r.slug, version: r.version, publie: r.published_at, changelog: r.changelog ?? '', nouveaute: !!r.nouveaute }))
   },
   async resumes() {
     // `data->codex` ne descend que l'en-tête du codex ; une base qui ne sait pas
@@ -232,7 +239,13 @@ const depotSupabase: Depot = {
     return out
   },
   async publier(slug, v) {
-    const { error } = await sbCodex().from('codex_versions').insert({ slug, version: v.version, changelog: v.changelog, data: v.data, published_at: v.publie })
+    const ligne = { slug, version: v.version, changelog: v.changelog, data: v.data, published_at: v.publie }
+    let { error } = await sbCodex().from('codex_versions').insert({ ...ligne, nouveaute: !!v.nouveaute })
+    if (error && colonneNouveauteAbsente(error)) {
+      // Une REV cochée « nouveauté » perdrait sa case sans rien dire : on refuse plutôt.
+      if (v.nouveaute) throw new Error(`Colonne « nouveaute » absente : exécuter dans le SQL editor Supabase : ${MIGRATION_NOUVEAUTE}`)
+      ;({ error } = await sbCodex().from('codex_versions').insert(ligne))
+    }
     if (error) erreurSql(error, 'publication')
   },
   async attacherPdf(slug, version, pdf_url) {
@@ -365,11 +378,11 @@ export async function supprimerBrouillon(slug: string): Promise<void> {
 }
 
 /** Publie le brouillon : validation stricte, snapshot versionné, devient la version publique. */
-export async function publierBrouillon(slug: string, version: string, changelog: string): Promise<Codex> {
+export async function publierBrouillon(slug: string, version: string, changelog: string, nouveaute = false): Promise<Codex> {
   const b = await lireBrouillon(slug)
   const brut = { ...b.data, codex: { ...b.data.codex, version } }
   const codex = chargerCodex(brut)
-  await depot().publier(slug, { data: brut, version, changelog, publie: new Date().toISOString() })
+  await depot().publier(slug, { data: brut, version, changelog, publie: new Date().toISOString(), nouveaute })
   await depot().supprimerBrouillon(slug)
   return codex
 }
@@ -389,6 +402,8 @@ export interface ResumePublications {
   changelog: string
   /** Combien de REV distinctes ont été publiées, pas leur numéro : republier la même REV ne compte pas deux fois. */
   revs: number
+  /** La dernière REV publiée comme nouveauté pour les joueurs (case cochée par l'admin), s'il y en a une. */
+  nouveaute?: { publie: string; version: string; changelog: string }
 }
 
 /**
@@ -397,18 +412,30 @@ export interface ResumePublications {
  * mais aussi du nombre de REV, parce que la première est une transcription et pas une nouveauté.
  */
 export async function resumerPublications(): Promise<ResumePublications[]> {
-  const parSlug = new Map<string, Map<string, { publie: string; changelog: string }>>()
+  type Parution = { publie: string; changelog: string; nouveaute: boolean }
+  const parSlug = new Map<string, Map<string, Parution>>()
   for (const p of await depot().publications()) {
-    const versions = parSlug.get(p.slug) ?? new Map<string, { publie: string; changelog: string }>()
+    const versions = parSlug.get(p.slug) ?? new Map<string, Parution>()
     const connue = versions.get(p.version)
-    // republier une REV écrase la précédente : c'est la dernière parution qui compte
-    if (!connue || +new Date(connue.publie) < +new Date(p.publie)) versions.set(p.version, { publie: p.publie, changelog: p.changelog })
+    // republier une REV écrase la précédente : c'est la dernière parution qui compte,
+    // mais une REV annoncée comme nouveauté le reste si on la republie pour une coquille
+    const nouveaute = p.nouveaute || !!connue?.nouveaute
+    if (!connue || +new Date(connue.publie) < +new Date(p.publie)) versions.set(p.version, { publie: p.publie, changelog: p.changelog, nouveaute })
+    else connue.nouveaute = nouveaute
     parSlug.set(p.slug, versions)
   }
   return [...parSlug].map(([slug, versions]) => {
     const parDate = [...versions].sort((a, b) => +new Date(b[1].publie) - +new Date(a[1].publie))
     const [version, derniere] = parDate[0]!
-    return { slug, publie: derniere.publie, version, changelog: derniere.changelog, revs: versions.size }
+    const annoncee = parDate.find(([, p]) => p.nouveaute)
+    return {
+      slug,
+      publie: derniere.publie,
+      version,
+      changelog: derniere.changelog,
+      revs: versions.size,
+      ...(annoncee ? { nouveaute: { publie: annoncee[1].publie, version: annoncee[0], changelog: annoncee[1].changelog } } : {}),
+    }
   })
 }
 
@@ -465,7 +492,7 @@ export async function oublierCacheCodex(slug: string): Promise<void> {
     // les clés `<slug>:<version>` ne bougent plus : seule la courante est à oublier
     cleCache('codex-fiche', `${slug}:courant`),
     cleCache('codex-liste', 'v1'),
-    cleCache('codex-publications', 'v1'),
+    cleCache('codex-publications', 'v2'),
   ]
   await Promise.all(cles.map((k) => cache.removeItem(k).catch(() => { /* pas de cache monté */ })))
 }

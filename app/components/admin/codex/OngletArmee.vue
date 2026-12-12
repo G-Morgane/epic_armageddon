@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { sectionsDuBudget } from '~~/shared/codex/schema'
+
 const codex = useBrouillonCodex()
 const meta = computed(() => codex.value.codex)
 const allegeances = computed(() => (meta.value.allegeances ??= []))
@@ -75,6 +77,25 @@ function changerSource(b: { capacite: Record<string, unknown> }, source: string)
   else if (source === 'par_tranche') b.capacite = { source, points: 1000 }
   else b.capacite = { source, valeur: 1 }
 }
+
+/*
+ * Sections comptées par un budget « par tranche ». L'ancien champ texte `perimetre`
+ * n'acceptait qu'un seul `section:<id>` et ignorait en silence tout le reste, ce qui
+ * faisait retomber le calcul sur toute l'armée. Les cases écrivent `sections` et
+ * effacent l'ancien texte dès qu'on y touche.
+ */
+type CapaciteTranche = { source: 'par_tranche'; points: number; sections?: string[]; perimetre?: string }
+const sectionsCochees = (c: CapaciteTranche) => sectionsDuBudget(c, codex.value.sections ?? [])
+function basculerSection(c: CapaciteTranche, id: string, coche: boolean) {
+  const actuelles = sectionsCochees(c)
+  const suivantes = coche ? [...actuelles, id] : actuelles.filter((s) => s !== id)
+  // garder l'ordre des sections du codex : la phrase et le diff restent stables
+  c.sections = (codex.value.sections ?? []).map((s) => s.id).filter((s) => suivantes.includes(s))
+  if (!c.sections.length) delete c.sections
+  delete c.perimetre
+}
+/** Texte ancien qui ne désigne aucune section : il était ignoré, le dire. */
+const perimetreIllisible = (c: CapaciteTranche) => !!c.perimetre?.trim() && !c.sections?.length && !sectionsCochees(c).length
 </script>
 
 <template>
@@ -185,11 +206,22 @@ function changerSource(b: { capacite: Record<string, unknown> }, source: string)
             </label>
             <div class="champ-label">
               <template v-if="b.capacite.source === 'ratio_points'">Fraction<input v-model.number="(b.capacite as any).ratio" type="number" step="0.01" class="champ"></template>
-              <template v-else-if="b.capacite.source === 'par_tranche'">Points par tranche<input v-model.number="(b.capacite as any).points" type="number" class="champ"><input v-model="(b.capacite as any).perimetre" class="champ mt-1" placeholder="section:compagnies (optionnel)"></template>
+              <template v-else-if="b.capacite.source === 'par_tranche'">Points par tranche<input v-model.number="(b.capacite as any).points" type="number" class="champ"></template>
               <template v-else-if="b.capacite.source === 'fixe'">Valeur<input v-model.number="(b.capacite as any).valeur" type="number" class="champ"></template>
               <template v-else>Phrase du PDF<input v-model="b.phrase_pdf" class="champ" placeholder="Jusqu'à 2 formations d'appui par compagnie"></template>
             </div>
             <button type="button" class="self-end pb-2 text-gray-500 hover:text-red-300" @click="codex.budgets!.splice(i, 1)">✕</button>
+            <div v-if="b.capacite.source === 'par_tranche'" class="champ-label sm:col-span-3">
+              Points comptés
+              <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                <label v-for="s in codex.sections" :key="s.id" class="flex items-center gap-1.5 text-sm normal-case text-gray-200">
+                  <input type="checkbox" class="accent-gold" :checked="sectionsCochees(b.capacite as CapaciteTranche).includes(s.id)" @change="basculerSection(b.capacite as CapaciteTranche, s.id, ($event.target as HTMLInputElement).checked)">
+                  {{ s.titre }}
+                </label>
+              </div>
+              <span class="aide">{{ sectionsCochees(b.capacite as CapaciteTranche).length ? 'Seules les formations des sections cochées comptent.' : "Aucune cochée : toute l'armée compte, alliés compris." }}</span>
+              <span v-if="perimetreIllisible(b.capacite as CapaciteTranche)" class="text-xs text-amber-300">Ancien réglage non reconnu : « {{ (b.capacite as CapaciteTranche).perimetre }} ». Il est ignoré ; coche les sections voulues.</span>
+            </div>
             <label v-if="b.capacite.source !== 'fournitures'" class="champ-label sm:col-span-3">Phrase du PDF<input v-model="b.phrase_pdf" class="champ"></label>
           </div>
           <button type="button" class="lien" @click="ajouterBudget">+ Ajouter un budget</button>

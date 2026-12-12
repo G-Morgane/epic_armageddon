@@ -1,4 +1,5 @@
 import type { Arme, Codex, Contrainte, Effet, Formation, ListeTest, Option, Section, Unite, Variante } from './schema'
+import { sectionsDuBudget } from './schema'
 import type { FormationInstance, Liste, OptionInstance } from './liste'
 import { allegeancesDe, normaliserFormation } from './liste'
 
@@ -776,7 +777,9 @@ export function calculerListe(idx: IndexCodex, liste: Liste): ResultatListe {
     if (c.source === 'fixe') cap = c.valeur
     else if (c.source === 'ratio_points') cap = Math.floor((c.base === 'points_liste' ? total : liste.limite) * c.ratio)
     else if (c.source === 'par_tranche') {
-      const base = c.perimetre?.startsWith('section:') ? (pointsSection.get(c.perimetre.slice(8)) ?? 0) : total
+      // plusieurs sections possibles : la Garde compte compagnies ET appui, hors alliés
+      const perimetre = sectionsDuBudget(c, idx.codex.sections)
+      const base = perimetre.length ? perimetre.reduce((n, s) => n + (pointsSection.get(s) ?? 0), 0) : total
       cap = Math.ceil(base / c.points)
     } else {
       for (const f of toutes) {

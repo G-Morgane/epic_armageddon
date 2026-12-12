@@ -53,7 +53,7 @@ export default defineCachedEventHandler(async () => {
     ...recentes.filter((v) => v.armies.status !== 'official'),
     ...versions,
   ].filter((v, i, tout) => tout.indexOf(v) === i).slice(0, 3)
-}, cacheDonnees('armies-recentes', () => 'v1'))
+}, cacheDonnees('armies-recentes', () => 'v2'))
 
 /** `published_at` peut être nul : une version sans date n'entre jamais dans la fenêtre. */
 const dateDe = (v: Parution) => (v.published_at ? new Date(v.published_at).getTime() : 0)
@@ -61,13 +61,13 @@ const dateDe = (v: Parution) => (v.published_at ? new Date(v.published_at).getTi
 /**
  * Les REV des codex dynamiques, ramenées à la forme d'une ligne `army_versions`.
  *
- * La première REV d'un codex est mise de côté : elle ne fait que passer en
- * dynamique un contenu déjà publié en PDF, elle n'apprend rien au joueur. C'est
- * la même règle que le badge « New » de la liste des armées.
+ * Seules comptent les REV que l'admin a cochées « Nouveauté pour les joueurs » :
+ * une transcription ou une retouche de pagination n'apprend rien au joueur.
+ * C'est la même règle que le badge « New » de la liste des armées.
  */
 async function parutionsDesCodex(supabase: ReturnType<typeof useSupabaseServer>): Promise<Parution[]> {
   try {
-    const publications = (await resumerPublications()).filter((p) => p.revs > 1)
+    const publications = (await resumerPublications()).flatMap((p) => (p.nouveaute ? [{ slug: p.slug, ...p.nouveaute }] : []))
     if (!publications.length) return []
 
     const parSlug = new Map((await etatsCodex()).map((e) => [e.slug, e]))

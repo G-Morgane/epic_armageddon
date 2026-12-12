@@ -25,7 +25,7 @@ const sauvegarde = ref<'propre' | 'modifie' | 'encours' | 'ok'>('propre')
 const problemes = ref<Probleme[]>([])
 const afficherProblemes = ref(false)
 const modalePublier = ref(false)
-const publication = ref({ version: '', changelog: '', encours: false, erreur: '' })
+const publication = ref({ version: '', changelog: '', nouveaute: false, encours: false, erreur: '' })
 /** listes de test en échec à la dernière tentative de publication */
 const echecsTests = ref<Array<{ nom: string; raison: string }>>([])
 /**
@@ -125,7 +125,7 @@ async function abandonner() {
 function ouvrirPublier() {
   const v = brouillon.value?.codex.version ?? '1.0'
   const parts = v.split('.').map((x) => parseInt(x, 10))
-  publication.value = { version: parts.every((x) => !isNaN(x)) ? [...parts.slice(0, -1), (parts[parts.length - 1] ?? 0) + 1].join('.') : v, changelog: '', encours: false, erreur: '' }
+  publication.value = { version: parts.every((x) => !isNaN(x)) ? [...parts.slice(0, -1), (parts[parts.length - 1] ?? 0) + 1].join('.') : v, changelog: '', nouveaute: false, encours: false, erreur: '' }
   echecsTests.value = []
   modalePublier.value = true
 }
@@ -138,7 +138,7 @@ async function publier() {
     await enregistrer()
     // `pdf` vaut null quand le PDF de la version n'a pas pu être déposé : la publication
     // tient quand même, mais personne ne le saurait sans le dire ici.
-    const r = await api.post<{ version: string; pdf: string | null }>(`/api/admin/codex/${slug}/publier`, { version: publication.value.version, changelog: publication.value.changelog })
+    const r = await api.post<{ version: string; pdf: string | null }>(`/api/admin/codex/${slug}/publier`, { version: publication.value.version, changelog: publication.value.changelog, nouveaute: publication.value.nouveaute })
     try {
       sessionStorage.setItem(CLE_AVIS, r.pdf
         ? `Publié en v${r.version}. Le PDF de cette version est figé.`
@@ -280,6 +280,9 @@ const apercuUrl = computed(() => `/codex/${slug}/imprimer?brouillon=1&v=${apercu
           <!-- Obligatoire : ce texte suit la version dans l'historique public, et il
                est ce que les joueurs lisent pour savoir ce qui change chez eux. -->
           <label class="mt-3 flex flex-col gap-1 text-xs text-gray-400">Explications de la mise à jour<textarea v-model="publication.changelog" rows="3" class="rounded-md border border-white/10 bg-surface px-3 py-1.5 text-sm text-gray-100" placeholder="Ce qui change pour le joueur : corrections de points, ajout d'unités…" /><span class="text-gray-500">Affiché aux joueurs dans l'historique des versions.</span></label>
+          <!-- Décochée par défaut : une retouche de pagination ou une coquille ne doit
+               pas allumer le badge « New » sur la liste des armées et l'accueil. -->
+          <label class="mt-3 flex items-start gap-2 text-sm text-gray-200"><input v-model="publication.nouveaute" type="checkbox" class="mt-0.5 accent-gold"><span>Nouveauté pour les joueurs<span class="block text-xs text-gray-500">Affiche le badge « New » pendant trois mois et met l'armée en avant sur l'accueil. À laisser décoché pour une correction de mise en page ou une coquille.</span></span></label>
           <div v-if="echecsTests.length" class="mt-3 rounded border border-red-400/30 bg-red-500/10 p-3 text-xs text-red-200">
             <p class="font-semibold">Listes de test en échec</p>
             <p class="mt-1 text-red-200/80">Ces listes de contrôle viennent de la transcription du codex. Si le codex a changé exprès (amélioration fusionnée ou renommée), retire celles qui ne correspondent plus, puis publie.</p>

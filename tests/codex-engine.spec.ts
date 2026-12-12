@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { listerSlugs, chargerCodexParSlug, chargerCodexBrut } from '../shared/codex/charger'
-import { chargerCodex } from '../shared/codex/schema'
+import { chargerCodex, sectionsDuBudget } from '../shared/codex/schema'
 import { indexerCodex, calculerListe, calculerListeTest, varianteParDefaut, resoudreFormation, plafondRepartition, cleRepartition, plafondFormation, emplacementsSatures, formationAutorisee } from '../shared/codex/engine'
 import { parserComposition, formaterComposition } from '../shared/codex/parser'
 import { normaliserFormation } from '../shared/codex/liste'
@@ -462,5 +462,51 @@ describe('répartition « autant que nécessaire » avec transports automatiques
     // 6 Tactiques, 1 place par Razorback
     expect(plafond({})).toBe(6)
     expect(plafond({ razorback_canons_laser: 4 })).toBe(2)
+  })
+})
+
+describe('budget « par tranche » limité à certaines sections (commissaires de la Garde)', () => {
+  const sections = [
+    { id: 'compagnies', titre: "COMPAGNIES DE LA LÉGION D'ACIER" },
+    { id: 'appui', titre: "FORMATIONS D'APPUI DE LA LÉGION D'ACIER" },
+    { id: 'titanicus', titre: "SOUTIENS DE L'ADEPTUS TITANICUS" },
+  ]
+  const tranche = (extra: object) => ({ source: 'par_tranche' as const, points: 1000, ...extra })
+
+  it('lit les sections cochées, l\'ancien « section:id » et des titres saisis à la main', () => {
+    expect(sectionsDuBudget(tranche({ sections: ['compagnies', 'appui'] }), sections)).toEqual(['compagnies', 'appui'])
+    expect(sectionsDuBudget(tranche({ perimetre: 'section:compagnies' }), sections)).toEqual(['compagnies'])
+    expect(sectionsDuBudget(tranche({ perimetre: "section : COMPAGNIES DE LA LÉGION D'ACIER, FORMATIONS D'APPUI DE LA LÉGION D'ACIER" }), sections)).toEqual(['compagnies', 'appui'])
+    expect(sectionsDuBudget(tranche({ perimetre: 'n\'importe quoi' }), sections)).toEqual([])
+    expect(sectionsDuBudget(tranche({}), sections)).toEqual([])
+  })
+
+  // compagnie + 3 appuis : l'appui seul fait passer la tranche suivante
+  const capacite = (capaciteBudget: object) => {
+    const brut = chargerCodexBrut('legion-dacier') as { budgets: Array<{ id: string; capacite: unknown }> }
+    const budget = brut.budgets.find((b) => (b.capacite as { source: string }).source === 'par_tranche')!
+    budget.capacite = capaciteBudget
+    const idx = indexerCodex(chargerCodex(brut))
+    const f = (id: string, formation: string) => normaliserFormation({ id, formation } as never, (x) => varianteParDefaut(idx, x))
+    const res = calculerListe(idx, { id: 'l', nom: 'x', codex: 'legion-dacier', limite: 6000, formations: [f('a', 'compagnie_infanterie'), f('b', 'peloton_leman_russ'), f('c', 'peloton_super_lourd'), f('d', 'batterie_artillerie')] })
+    const points = (s: string) => res.formations.filter((x) => x.section.id === s).reduce((n, x) => n + x.cout, 0)
+    return { cap: res.budgets.find((b) => b.id === budget.id)!.capacite, compagnies: points('compagnies'), appui: points('appui') }
+  }
+
+  it('compte les points des compagnies ET de l\'appui', () => {
+    const r = capacite(tranche({ sections: ['compagnies', 'appui'] }))
+    expect(r.appui).toBeGreaterThan(0)
+    expect(r.cap).toBe(Math.ceil((r.compagnies + r.appui) / 1000))
+    expect(r.cap).toBeGreaterThan(Math.ceil(r.compagnies / 1000))
+  })
+
+  it('le texte publié dans la Légion d\'Acier 1.3.4 compte les deux sections, pas toute l\'armée', () => {
+    const r = capacite(tranche({ perimetre: "section : COMPAGNIES DE LA LÉGION D'ACIER, FORMATIONS D'APPUI DE LA LÉGION D'ACIER" }))
+    expect(r.cap).toBe(Math.ceil((r.compagnies + r.appui) / 1000))
+  })
+
+  it('une section seule ne compte qu\'elle', () => {
+    const r = capacite(tranche({ sections: ['compagnies'] }))
+    expect(r.cap).toBe(Math.ceil(r.compagnies / 1000))
   })
 })

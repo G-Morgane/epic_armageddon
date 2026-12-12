@@ -15,6 +15,8 @@ create table public.codex_versions (
   data jsonb not null,
   -- PDF figé au moment de la publication (composition par défaut). Vide : le PDF est composé à la volée.
   pdf_url text,
+  -- Case « Nouveauté pour les joueurs » cochée à la publication : seules ces REV allument le badge New.
+  nouveaute boolean not null default false,
   published_at timestamptz default now() not null
 );
 
@@ -29,3 +31,5 @@ create policy "Public read codex_versions" on public.codex_versions
 
 -- Sur une base déjà créée avant l'ajout du PDF figé :
 --   alter table public.codex_versions add column if not exists pdf_url text;
+-- Sur une base déjà créée avant la case « nouveauté » :
+--   alter table public.codex_versions add column if not exists nouveaute boolean not null default false;

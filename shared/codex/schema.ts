@@ -320,8 +320,12 @@ export const BudgetSchema = z.object({
     /** somme des `fournit` des formations présentes */
     z.object({ source: z.literal('fournitures') }),
     z.object({ source: z.literal('ratio_points'), ratio: z.number().positive(), base: z.enum(['limite_liste', 'points_liste']).default('limite_liste') }),
-    /** 1 par tranche entamée de n points ; `perimetre` restreint aux points d'une section */
-    z.object({ source: z.literal('par_tranche'), points: z.number().int().positive(), perimetre: z.string().optional() }),
+    /**
+     * 1 par tranche entamée de n points. `sections` restreint aux points de ces
+     * sections (toute l'armée sinon). `perimetre` est l'ancienne notation, texte
+     * libre (« section:compagnies ») : lue par `sectionsDuBudget`, plus écrite.
+     */
+    z.object({ source: z.literal('par_tranche'), points: z.number().int().positive(), sections: z.array(id).optional(), perimetre: z.string().optional() }),
   ]),
   phrase_pdf: z.string().optional(),
 })
@@ -426,6 +430,31 @@ export type Budget = z.infer<typeof BudgetSchema>
 export type OptionInstance = z.infer<typeof OptionInstanceSchema>
 export type ListeTest = z.infer<typeof ListeTestSchema>
 
+const sansAccents = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+
+/**
+ * Sections dont les points comptent pour un budget « par tranche » ; vide : toute l'armée.
+ * `sections` d'abord. À défaut, l'ancien champ texte `perimetre`, publié tel quel dans
+ * des codex : « section:compagnies », mais aussi des titres saisis à la main
+ * (« sections : COMPAGNIES…, FORMATIONS D'APPUI… »). Chaque morceau est reconnu par
+ * identifiant ou par titre ; ce qui ne correspond à aucune section est ignoré.
+ */
+export function sectionsDuBudget(capacite: Budget['capacite'], sections: Pick<Section, 'id' | 'titre'>[]): string[] {
+  if (capacite.source !== 'par_tranche') return []
+  if (capacite.sections?.length) return capacite.sections
+  const texte = capacite.perimetre?.trim()
+  if (!texte) return []
+  const parCle = new Map<string, string>()
+  for (const s of sections) {
+    parCle.set(sansAccents(s.id), s.id)
+    parCle.set(sansAccents(s.titre), s.id)
+  }
+  const trouvees = texte.replace(/^sections?\s*:/i, '').split(/[,;]/)
+    .map((m) => parCle.get(sansAccents(m.replace(/^sections?\s*:/i, ''))))
+    .filter((x): x is string => !!x)
+  return [...new Set(trouvees)]
+}
+
 /**
  * Vérifie les références entre objets (unités, options, formations, budgets, sections).
  * Retourne la liste des problèmes ; vide si tout est cohérent.
@@ -503,6 +532,10 @@ export function verifierReferences(codex: Codex): string[] {
     c(ctx, s.contraintes)
   }
   for (const fo of codex.formations) if (!dansSection.has(fo.id)) pb.push(`formation ${fo.id} n'appartient à aucune section`)
+  const sectionsIds = new Set(codex.sections.map((s) => s.id))
+  for (const b of codex.budgets) {
+    if (b.capacite.source === 'par_tranche') for (const s of b.capacite.sections ?? []) if (!sectionsIds.has(s)) pb.push(`budget ${b.id} : section inconnue « ${s} »`)
+  }
   return pb
 }
 

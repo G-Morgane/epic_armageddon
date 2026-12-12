@@ -87,14 +87,14 @@ const revParArmee = computed(() => {
 
 /**
  * Nouveauté : PDF déposé à la main ou REV du codex dynamique, comme sur
- * « Livres d'Armées ». La première REV d'un codex est une transcription de ce
- * qui était déjà publié, elle ne compte pas comme une nouveauté.
+ * « Livres d'Armées » : seule compte une REV publiée avec la case « Nouveauté
+ * pour les joueurs », pas une transcription ni une retouche de pagination.
  */
 function isNew(army: ArmyWithVersion) {
   const dates = (army.army_versions ?? []).map(v => v.published_at).filter(Boolean)
   const codex = codexDeArmee(codexAvecBuilder(tousCodex.value), army.id, army.name)
-  const publication = codex ? publicationParSlug.value.get(codex.slug) : undefined
-  if (publication && publication.revs > 1) dates.push(publication.publie)
+  const annoncee = codex ? publicationParSlug.value.get(codex.slug)?.nouveaute : undefined
+  if (annoncee) dates.push(annoncee.publie)
   const derniere = dates.sort((a, b) => +new Date(b) - +new Date(a))[0]
   return !!derniere && new Date(derniere) > threeMonthsAgo
 }
