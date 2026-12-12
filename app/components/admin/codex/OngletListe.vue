@@ -66,6 +66,14 @@ function supprimerSection(s: SectionInput) {
   if (s.formations.length && !confirm(`Supprimer la section et ses ${s.formations.length} formation(s) ?`)) return
   codex.value.formations = codex.value.formations.filter((f) => !s.formations.includes(f.id))
   codex.value.sections.splice(codex.value.sections.indexOf(s), 1)
+  // un budget « par tranche » qui comptait cette section ne doit pas garder une référence morte
+  for (const b of codex.value.budgets ?? []) {
+    const c = b.capacite as { source: string; sections?: string[] }
+    if (c.source === 'par_tranche' && c.sections?.includes(s.id)) {
+      c.sections = c.sections.filter((x) => x !== s.id)
+      if (!c.sections.length) delete c.sections
+    }
+  }
   selection.value = null
 }
 function toggleOptionSection(s: SectionInput, oid: string) {
