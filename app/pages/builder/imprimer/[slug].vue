@@ -137,7 +137,8 @@ const choixArmes = (a: Arme) => armesPossiblesLignes(idx, a)
 /** lignes occupées par les armes d'une unité, celles des armes au choix comprises */
 const nbLignesArmes = (u: Unite) => lignesArmes(u).reduce((n, a) => n + (choixArmes(a).length ? 2 : 1), 0)
 const complements = (u: Unite, compact = false) => lignesComplementaires(u, compact)
-const nbColonnesStats = 9
+/** lignes d'une unité dans la feuille de références : ses armes, plus la ligne de notes sous les armes */
+const nbLignesUnite = (u: Unite) => nbLignesArmes(u) + (complements(u, true).length ? 1 : 0)
 
 const dateDuJour = new Date().toLocaleDateString('fr-FR', { dateStyle: 'long' })
 const pied = computed(() => `${liste.value?.nom ?? ''} · ${c.codex.nom.toUpperCase()} · ${total.value} PTS`)
@@ -248,31 +249,29 @@ async function imprimer(m: 'impression' | 'frime') {
           <thead>
             <tr><th>Nom</th><th>Type</th><th>Vit</th><th>Bli</th><th>CC</th><th>FF</th><th>Arme</th><th>Portée</th><th>Puissance de feu</th></tr>
           </thead>
-          <tbody>
-            <template v-for="u in unitesPresentes" :key="u.id">
-              <template v-for="(a, ai) in lignesArmes(u)" :key="ai">
-                <tr :class="{ premiere: ai === 0 }">
-                  <template v-if="ai === 0">
-                    <td class="nom" :rowspan="nbLignesArmes(u)">{{ u.nom }}</td>
-                    <td :rowspan="nbLignesArmes(u)">{{ u.type }}</td>
-                    <td :rowspan="nbLignesArmes(u)">{{ u.vitesse ?? '-' }}</td>
-                    <td :rowspan="nbLignesArmes(u)">{{ u.blindage ?? '-' }}</td>
-                    <td :rowspan="nbLignesArmes(u)">{{ u.cc ?? '-' }}</td>
-                    <td :rowspan="nbLignesArmes(u)">{{ u.ff ?? '-' }}</td>
-                  </template>
-                  <td>{{ a.nom }}</td>
-                  <td>{{ a.portee }}</td>
-                  <td>{{ a.puissance }}</td>
-                </tr>
-                <tr v-if="choixArmes(a).length" class="ligne-choix">
-                  <td colspan="3">Au choix : <template v-for="(w, wi) in choixArmes(a)" :key="wi"><span v-if="wi"> · </span><span class="arme-nom">{{ w.nom }}</span><template v-if="w.profil"> : {{ w.profil }}</template></template></td>
-                </tr>
-              </template>
-              <tr v-for="(l, li) in complements(u, true)" :key="`${u.id}-c${li}`" class="sous-ligne" :class="{ derniere: li === complements(u, true).length - 1 }">
-                <td :colspan="nbColonnesStats"><span v-if="l.label" class="etiquette">{{ l.label }} : </span>{{ l.texte }}</td>
+          <!-- un tbody par unité : fond alterné, et l'unité n'est jamais coupée entre deux pages -->
+          <tbody v-for="u in unitesPresentes" :key="u.id" class="unite">
+            <template v-for="(a, ai) in lignesArmes(u)" :key="ai">
+              <tr :class="{ premiere: ai === 0 }">
+                <template v-if="ai === 0">
+                  <td class="nom" :rowspan="nbLignesUnite(u)">{{ u.nom }}</td>
+                  <td :rowspan="nbLignesUnite(u)">{{ u.type }}</td>
+                  <td :rowspan="nbLignesUnite(u)">{{ u.vitesse ?? '-' }}</td>
+                  <td :rowspan="nbLignesUnite(u)">{{ u.blindage ?? '-' }}</td>
+                  <td :rowspan="nbLignesUnite(u)">{{ u.cc ?? '-' }}</td>
+                  <td :rowspan="nbLignesUnite(u)">{{ u.ff ?? '-' }}</td>
+                </template>
+                <td>{{ a.nom }}</td>
+                <td>{{ a.portee }}</td>
+                <td>{{ a.puissance }}</td>
               </tr>
-              <tr v-if="!complements(u, true).length" class="derniere vide"><td :colspan="nbColonnesStats" /></tr>
+              <tr v-if="choixArmes(a).length" class="ligne-choix">
+                <td colspan="3">Au choix : <template v-for="(w, wi) in choixArmes(a)" :key="wi"><span v-if="wi"> · </span><span class="arme-nom">{{ w.nom }}</span><template v-if="w.profil"> : {{ w.profil }}</template></template></td>
+              </tr>
             </template>
+            <tr v-if="complements(u, true).length" class="sous-ligne">
+              <td colspan="3"><template v-for="(l, li) in complements(u, true)" :key="li"><br v-if="li && l.label === 'Notes'"><span v-else-if="li"> · </span><span v-if="l.label" class="etiquette">{{ l.label }} : </span>{{ l.texte }}</template></td>
+            </tr>
           </tbody>
         </table>
         <div class="pied">{{ pied }}</div>
@@ -332,11 +331,11 @@ table.stats { width: 100%; border-collapse: collapse; font-size: 7pt; }
 table.stats th { text-align: left; font-size: 6.8pt; color: #fff; background: var(--accent); padding: 2pt 3pt; }
 table.stats td { padding: 1.5pt 3pt; vertical-align: top; }
 table.stats tr.premiere td { border-top: 1px solid #bbb; }
-table.stats tr.derniere td { border-bottom: 1px solid #bbb; padding-bottom: 2.5pt; }
+table.stats tbody.unite { break-inside: avoid; border-bottom: 1px solid #bbb; }
+table.stats tbody.unite:nth-of-type(even) td { background: color-mix(in srgb, var(--accent) 9%, #fff); }
 table.stats td.nom { font-weight: 600; }
-table.stats tr.sous-ligne td { font-size: 6.6pt; font-style: italic; color: #333; padding-left: 24pt; }
+table.stats tr.sous-ligne td { font-size: 6.6pt; font-style: italic; color: #333; padding-bottom: 2.5pt; }
 table.stats tr.sous-ligne .etiquette { font-style: normal; font-weight: 600; }
-table.stats tr.vide td { padding: 0; }
 /* armes au choix sous une ligne générique : gris, discret, ce n'est pas l'armement du titan mais son menu */
 table.stats tr.ligne-choix td { font-size: 6.2pt; font-style: italic; color: #777; padding-top: 0; }
 table.stats tr.ligne-choix .arme-nom { font-style: normal; color: #444; }
