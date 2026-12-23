@@ -1,6 +1,7 @@
 import { parse } from 'yaml'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { CodexSchema, chargerCodex, type Codex, type CodexInput } from '~~/shared/codex/schema'
+import { clePdf } from '~~/shared/codex/pdf'
 import { fusionnerAllies, alliesReferences } from '~~/shared/codex/allies'
 
 /**
@@ -389,7 +390,8 @@ export async function publierBrouillon(slug: string, version: string, changelog:
 
 export async function listerVersions(slug: string) {
   verifierSlug(slug)
-  return depot().versions(slug)
+  // un PDF figé avec une ancienne mise en page compte comme absent : il sera refait à la demande
+  return (await depot().versions(slug)).map((v) => (v.pdf_url?.endsWith(`/${clePdf(slug, v.version)}`) ? v : { ...v, pdf_url: undefined }))
 }
 
 export interface ResumePublications {
@@ -448,8 +450,7 @@ export async function figerPdfVersion(origine: string, slug: string, version: st
   const config = useRuntimeConfig()
   if (!config.r2AccountId || !config.r2BucketName) return null
   const pdf = await genererPdfCodex(origine, slug, { version })
-  const cle = `codex/${slug}/${slug}-v${version.replace(/[^a-zA-Z0-9._-]/g, '-')}.pdf`
-  const url = await uploadToR2(cle, pdf, 'application/pdf')
+  const url = await uploadToR2(clePdf(slug, version), pdf, 'application/pdf')
   await depot().attacherPdf(slug, version, url)
   return url
 }
@@ -465,8 +466,7 @@ export async function pdfCompositionFigee(origine: string, slug: string, version
   verifierSlug(slug)
   const config = useRuntimeConfig()
   if (!config.r2AccountId || !config.r2BucketName || !config.public.r2PublicUrl) return null
-  const suffixe = composition.replace(/^\?/, '').replace(/[^a-zA-Z0-9]+/g, '-')
-  const cle = `codex/${slug}/${slug}-v${version.replace(/[^a-zA-Z0-9._-]/g, '-')}-${suffixe}.pdf`
+  const cle = clePdf(slug, version, composition)
   const url = `${config.public.r2PublicUrl}/${cle}`
   const existe = await fetch(url, { method: 'HEAD' }).then((r) => r.ok, () => false)
   if (existe) return url

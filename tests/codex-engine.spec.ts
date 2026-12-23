@@ -6,7 +6,7 @@ import { parserComposition, formaterComposition } from '../shared/codex/parser'
 import { normaliserFormation } from '../shared/codex/liste'
 import { enrichir } from '../shared/codex/markdown'
 import { texteArmesPossibles, coutOption, lignesOption } from '../shared/codex/phrases'
-import { trierParType, lignesComplementaires, requeteOptionsPdf, lireOptionsPdf, OPTIONS_PDF_DEFAUT } from '../shared/codex/pdf'
+import { trierParType, lignesComplementaires, requeteOptionsPdf, lireOptionsPdf, OPTIONS_PDF_DEFAUT, clePdf, MISE_EN_PAGE_PDF } from '../shared/codex/pdf'
 
 describe('moteur : listes de test des codex', () => {
   for (const slug of listerSlugs()) {
@@ -145,6 +145,11 @@ describe('mise en forme et composition du PDF', () => {
     expect(requeteOptionsPdf(OPTIONS_PDF_DEFAUT)).toBe('')
     expect(requeteOptionsPdf({ ...OPTIONS_PDF_DEFAUT, profils: true, orientation: 'paysage' })).toBe('?profils=1&orientation=paysage')
     expect(lireOptionsPdf({ couverture: '0', profils: '1' })).toEqual({ couverture: false, profils: true, references: true, abreviations: false, orientation: 'portrait' })
+  })
+
+  it('le nom du PDF figé porte la version, la mise en page et la composition', () => {
+    expect(clePdf('necrons', '1.4 bis')).toBe(`codex/necrons/necrons-v1.4-bis-m${MISE_EN_PAGE_PDF}.pdf`)
+    expect(clePdf('necrons', '1.4', '?profils=1&orientation=paysage')).toBe(`codex/necrons/necrons-v1.4-m${MISE_EN_PAGE_PDF}-profils-1-orientation-paysage.pdf`)
   })
 })
 

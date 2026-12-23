@@ -46,6 +46,19 @@ export function requeteOptionsPdf(o: OptionsPdf, extra: Record<string, string> =
 }
 
 /**
+ * Numéro de la mise en page des PDF. À augmenter quand un changement de la page
+ * à imprimer doit atteindre les PDF déjà publiés : leurs fichiers, figés sur R2,
+ * portent ce numéro et sont réimprimés à leur prochaine demande.
+ */
+export const MISE_EN_PAGE_PDF = 2
+
+/** Nom sur R2 du PDF d'une version. `composition` : query string de requeteOptionsPdf, vide pour le défaut. */
+export function clePdf(slug: string, version: string, composition = ''): string {
+  const suffixe = composition.replace(/^\?/, '').replace(/[^a-zA-Z0-9]+/g, '-')
+  return `codex/${slug}/${slug}-v${version.replace(/[^a-zA-Z0-9._-]/g, '-')}-m${MISE_EN_PAGE_PDF}${suffixe ? `-${suffixe}` : ''}.pdf`
+}
+
+/**
  * Ordre d'affichage des unités dans la feuille de références : par type de figurine.
  * Les types inconnus passent à la fin, dans l'ordre de saisie.
  */
