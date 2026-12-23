@@ -36,8 +36,8 @@ export default defineEventHandler(async (event) => {
         console.warn(`[codex] PDF de ${slug} v${version} ${composition} non figé : ${(e as Error).message}`)
       }
       if (url) {
-        // la version courante peut être republiée : redirection gardée peu de temps
-        setHeader(event, 'Cache-Control', demandee ? 'public, max-age=31536000, immutable' : 'public, max-age=60, s-maxage=60')
+        // la version peut être republiée et la mise en page changer : redirection gardée peu de temps
+        setHeader(event, 'Cache-Control', 'public, max-age=60, s-maxage=60')
         return sendRedirect(event, url, 302)
       }
     }
@@ -48,7 +48,6 @@ export default defineEventHandler(async (event) => {
   setHeader(event, 'Content-Type', 'application/pdf')
   setHeader(event, 'Content-Disposition', `inline; filename="codex-${slug}${demandee ? `-v${demandee}` : ''}.pdf"`)
   if (brouillon) setHeader(event, 'Cache-Control', 'no-store')
-  else if (demandee) setHeader(event, 'Cache-Control', 'public, max-age=31536000, immutable')
   else setHeader(event, 'Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=3600')
   return pdf
 })
